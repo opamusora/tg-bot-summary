@@ -6,12 +6,13 @@ const client = new OpenAI({
 });
 
 console.log(process.env.OPENROUTER_API_KEY, "process.env.OPENROUTER_API_KEY");
-const system_prompt = "test";
+const system_prompt =
+  "Сформуй короткий переказ наступного тексту, врахуючи авторство  відправника.";
 
 export async function askOpenRouter(userMessage: string): Promise<string> {
   console.log("started request");
   const response = await client.chat.completions.create({
-    model: "minimax/minimax-m2.5:free",
+    model: "nvidia/nemotron-3-super-120b-a12b:free",
     messages: [
       { role: "system", content: system_prompt },
       { role: "user", content: userMessage },
