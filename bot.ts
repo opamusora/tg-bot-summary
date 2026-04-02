@@ -27,6 +27,19 @@ function filePath(chatId: number, d = new Date()) {
   return path.join(DATA_DIR, `chat_${chatId}_${dayKey(d)}.jsonl`);
 }
 
+function getMessageSender(msg: StoredMsg) {
+  return msg.replySource ?? msg.from ?? msg.messageOwner;
+}
+
+function formatSummaryLine(msg: StoredMsg) {
+  const sender = getMessageSender(msg);
+  return sender ? `- ${sender}: ${msg.text}` : `- ${msg.text}`;
+}
+
+function buildDailySummary(messages: StoredMsg[], d = new Date()) {
+  return `Summary for ${dayKey(d)}:\n\n${messages.map(formatSummaryLine).join("\n")}`;
+}
+
 export async function saveMessage(msg: StoredMsg) {
   await fs.mkdir(DATA_DIR, { recursive: true });
   const line = JSON.stringify(msg) + "\n";
@@ -52,6 +65,17 @@ export async function getMessagesForDay(
   }
 }
 
+export async function runSummaryForChat(chatId: number, d = new Date()) {
+  const messages = await getMessagesForDay(chatId, d);
+
+  if (messages.length === 0) {
+    return null;
+  }
+
+  const summary = buildDailySummary(messages, d);
+  return askOpenRouter(summary);
+}
+
 if (!BOT_TOKEN) {
   throw new Error("BOT_TOKEN is not set in .env file");
 }
@@ -68,21 +92,12 @@ bot.command("getChannelId", async (ctx) => {
 
 bot.command("summarize", async (ctx) => {
   console.log("started summarizing");
-  const messages = await getMessagesForDay(ctx.chat.id);
+  const aiSummary = await runSummaryForChat(ctx.chat.id);
 
-  if (messages.length === 0) {
+  if (!aiSummary) {
     await ctx.reply("No messages found for today.");
     return;
   }
-
-  const summary =
-    `Summary for ${dayKey()}:\n\n` +
-    messages.map((m) => `- ${m.text}`).join("\n");
-  console.log("================================================");
-  console.log(summary);
-  await ctx.reply(summary);
-
-  const aiSummary = await askOpenRouter(summary);
 
   await ctx.reply(`AI Summary:\n\n${aiSummary}`);
 });
@@ -92,11 +107,13 @@ bot.on("message", async (ctx, next) => {
 });
 
 bot.on("message:text", async (ctx) => {
-  // console.log(ctx.message);
+  const origin = ctx.message.forward_origin;
+  const replySource =
+    origin?.type === "user" ? origin.sender_user?.username : undefined;
 
   await saveMessage({
     messageOwner: ctx.message.from?.username ?? ctx.message.from?.first_name,
-    replySource: ctx.message.forward_origin?.sender_user?.username,
+    replySource,
     chatId: ctx.chat.id,
     text: ctx.message.text,
     date: ctx.message.date,
